@@ -1,0 +1,68 @@
+name: Sync Upstream YES-BD2-update
+
+on:
+  schedule:
+    - cron: '0 */6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout fork
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Merge upstream main and sync latest release tag
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git remote add upstream https://github.com/nobell001/YES-BD2-update.git
+          git fetch upstream main --tags
+
+          LATEST_TAG=$(git ls-remote --tags --refs upstream 'refs/tags/v*' | awk -F'/' '{print $3}' | sort -V | tail -n 1)
+          echo "Latest upstream tag: ${LATEST_TAG:-none}"
+
+          if git merge-base --is-ancestor upstream/main HEAD; then
+            echo "Already up to date with upstream/main."
+          else
+            echo "Merging upstream/main into main..."
+            if ! git merge --no-edit upstream/main; then
+              # Keep fork git_url in pyappify.yml if conflicted
+              if git diff --name-only --diff-filter=U | grep -qx "pyappify.yml"; then
+                git checkout --ours pyappify.yml
+                git add pyappify.yml
+              fi
+              # If any other conflict remains, abort so we notice and fix cleanly
+              if [ -n "$(git diff --name-only --diff-filter=U)" ]; then
+                echo "Merge conflicts detected:"
+                git diff --name-only --diff-filter=U
+                git merge --abort
+                exit 1
+              fi
+              git commit --no-edit
+            fi
+            # Guarantee pyappify.yml always points to this fork
+            sed -i 's|https://github.com/nobell001/YES-BD2-update.git|https://github.com/zstzstzstzsta/YES-BD2-update.git|g' pyappify.yml
+            if ! git diff --quiet pyappify.yml; then
+              git add pyappify.yml
+              git commit -m "chore: keep fork git_url in pyappify.yml"
+            fi
+            git push origin main
+          fi
+
+          if [ -n "${LATEST_TAG:-}" ]; then
+            HEAD_SHA=$(git rev-parse HEAD)
+            TAG_SHA=$(git rev-parse "${LATEST_TAG}^{}" 2>/dev/null || echo "")
+            if [ "$TAG_SHA" != "$HEAD_SHA" ]; then
+              echo "Updating tag ${LATEST_TAG} -> ${HEAD_SHA}"
+              git tag -f "$LATEST_TAG" "$HEAD_SHA"
+              git push -f origin "refs/tags/${LATEST_TAG}"
+            fi
+          fi
