@@ -24,7 +24,7 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
           git remote add upstream https://github.com/nobell001/YES-BD2-update.git
-          git fetch upstream main --tags
+          git fetch upstream main --no-tags
 
           LATEST_TAG=$(git ls-remote --tags --refs upstream 'refs/tags/v*' | awk -F'/' '{print $3}' | sort -V | tail -n 1)
           echo "Latest upstream tag: ${LATEST_TAG:-none}"
