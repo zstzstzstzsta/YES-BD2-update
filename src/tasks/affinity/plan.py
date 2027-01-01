@@ -31,18 +31,20 @@ from src.tasks.affinity.answers import find_costume
 from src.tasks.affinity.record import TalkRecord
 from src.tasks.affinity.screen import MAX_LEVEL, RECORD_FULL, Card
 
-# How much a below-LV20 talk is worth, best first.
-OPEN = 0  # affinity rises
-LOCKED = 1  # locked: only 谈心记录 rises (or its count not seen yet)
-LOCKED_FULL = 2  # locked and 谈心记录 15/15: the talk gives nothing
+# How much a below-LV20 talk is worth, best first (15/15 换人).
+OPEN = 0  # affinity & 谈心记录 both rise (< 15/15)
+LOCKED = 1  # locked: only 谈心记录 rises (< 15/15)
+OPEN_FULL = 2  # unlocked, already 15/15: switch to others first
+LOCKED_FULL = 3  # locked and 谈心记录 15/15: the talk gives nothing
 
 
 def tier(key: str, record: TalkRecord) -> int:
     """The worth of a talk on a costume from what was last seen of it."""
-    if key not in record.locked:
-        return OPEN
     seen = record.records.get(key)
-    return LOCKED_FULL if seen is not None and seen >= RECORD_FULL else LOCKED
+    full = seen is not None and seen >= RECORD_FULL
+    if key not in record.locked:
+        return OPEN_FULL if full else OPEN
+    return LOCKED_FULL if full else LOCKED
 
 
 def unlocked_on_list(cards: list[Card], record: TalkRecord) -> list[Card]:
@@ -69,7 +71,8 @@ def daily_order(
 
     def worth(card: Card) -> int:
         if looked is not None and card.key not in looked:
-            return OPEN
+            seen = record.records.get(card.key)
+            return OPEN_FULL if (seen is not None and seen >= RECORD_FULL) else OPEN
         return tier(card.key, record)
 
     return sorted(
