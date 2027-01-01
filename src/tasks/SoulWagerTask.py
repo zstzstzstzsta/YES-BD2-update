@@ -81,6 +81,12 @@ COINS_MOST = 300  # more than a whole run hands out
 
 LOGIN_WAITS_MAX = 3  # title screens a run goes on after
 
+# 体验赛季4 (game v2.42.10, 2027-01-01): the sixth card opens 「请选择要体验的
+# 玩法。」 with a PVE模式 and a PVP模式 card before the board list.
+MODE_TITLE_ROI = (600, 540, 1320, 620)
+PVE_CARD_POINT = (777, 560)
+LOBBY_TUTORIAL_WAIT_SECONDS = 1.2
+
 CLEARED, OUT_OF_TRIES, STOPPED = "cleared", "out of tries", "stopped"
 
 
@@ -263,6 +269,7 @@ class SoulWagerTask(_ClaimTaskBase):
             if result.on is None:
                 run_state.forget()
                 self._press("离开", result.leave, self._lobby, self._result)
+                self._dismiss_lobby_tutorial()
                 return CLEARED if result.won else OUT_OF_TRIES
             if not self._press("下一关", result.on, self._shop_stage, self._result):
                 self._note_why("战斗结束后没回到商店")
@@ -337,6 +344,7 @@ class SoulWagerTask(_ClaimTaskBase):
             self._note_why(f"点了第 {screen.SHELF_COLUMN + 1} 张战斗卡带，没看到{LABEL}的棋盘列表")
             self._save_flow_diagnostic("soul_wager_lobby_failed")
             return False
+        self._dismiss_lobby_tutorial()
         return True
 
     def _lobby_past_story(self):
@@ -344,10 +352,26 @@ class SoulWagerTask(_ClaimTaskBase):
         2K clone 2026-12-29: it played again on an account with all five
         boards cleared, and the run waited for the lobby in vain."""
         lobby = self._lobby()
+        if lobby is None and self._mode_choice_shown():
+            self.info_set("当前阶段", f"{LABEL}：选 PVE模式")
+            self.log_info(f"{LABEL}：玩法选择页，点 PVE模式")
+            self._click_reference(*PVE_CARD_POINT, after_sleep=1.5)
+            lobby = self._lobby()
         if lobby is None and story_skip.reading_of(self.capture_frame()) is not None:
             story_skip.leave_story(self, SimpleNamespace(capture=self.capture_frame), LABEL)
             return self._lobby()
         return lobby
+
+    def _mode_choice_shown(self) -> bool:
+        words = "".join(box.name for box in self._boxes(MODE_TITLE_ROI, "玩法选择")).upper()
+        return "PVE" in words and "PVP" in words
+
+    def _dismiss_lobby_tutorial(self) -> bool:
+        """体验赛季4 bug (Pack3012_Tutorial_1, missing magicId 1614): 芦笛娜
+        pops back up ~0.7s after every lobby enable and blocks clicks until
+        dismissed on empty floor."""
+        self.sleep(LOBBY_TUTORIAL_WAIT_SECONDS)
+        return self._talk_ended()
 
     def _shelf_shown(self) -> bool:
         words = "".join(box.name for box in self._boxes(collection.COLLECTION_TITLE_ROI, "珍藏集"))
@@ -377,6 +401,7 @@ class SoulWagerTask(_ClaimTaskBase):
     def _go_home(self) -> bool:
         self.info_set("当前阶段", f"{LABEL}：返回主页")
         if self._lobby() is not None:
+            self._talk_ended()
             self._click_reference(
                 *screen.HOME_POINT, after_sleep=1.0
             )  # 不用确认：下一行等主页，没到就走回主页流程
@@ -413,6 +438,7 @@ class SoulWagerTask(_ClaimTaskBase):
         It costs nothing, so it has no switch; failing here fails nothing."""
         if self._lobby() is None or not missions.badge_lit(self._sized()):
             return ""
+        self._talk_ended()
         self.info_set("当前阶段", f"{LABEL}：领任务奖励")
         opened = self._press(
             "任务",
@@ -676,6 +702,7 @@ class SoulWagerTask(_ClaimTaskBase):
 
         lobby = self._wait(ready, 2.0 if board else STUCK_SECONDS)
         if lobby is None and board:
+            self._talk_ended()
             for _ in range(2):
                 self._click_reference(
                     *screen.row_point(board), after_sleep=0.8
@@ -717,6 +744,7 @@ class SoulWagerTask(_ClaimTaskBase):
                 return None
         if not lobby.under_way:
             run_state.save(run)  # before the press: stopped after it, the run is known as ours
+        self._talk_ended()
         if not self._press("挑战", begin, self._shop_stage, before):
             self._note_why("点了「挑战」没进到商店")
             self._save_flow_diagnostic("soul_wager_start_failed")
